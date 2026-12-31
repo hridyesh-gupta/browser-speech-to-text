@@ -1,0 +1,50 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Speech to text in the browser</title>
+<style>
+  body { font: 17px/1.6 system-ui, sans-serif; max-width: 680px; margin: 48px auto; padding: 0 20px; color: #16202c; }
+  button, input { font: inherit; } button { padding: 10px 18px; border: 0; border-radius: 10px; background: #1769e0; color: #fff; cursor: pointer; }
+  button:disabled { opacity: .5; } #out { margin-top: 20px; padding: 18px; border: 1px solid #d6dde6; border-radius: 12px; min-height: 120px; white-space: pre-wrap; }
+</style>
+<h1>Speech to text in the browser</h1>
+<p>The audio stays on this device.</p>
+<p><input type="file" id="file" accept="audio/*,video/*" disabled> <button id="mic" disabled>Record</button></p>
+<p id="status">Loading the model (about 34 MB, only the first time)...</p>
+<div id="out"></div>
+<script type="module">
+  import { createTranscriber } from "./tinyasr.js";
+  const $ = id => document.getElementById(id);
+  let asr, recorder;
+
+  async function run(audio) {
+    $("file").disabled = $("mic").disabled = true;
+    $("status").textContent = "Working...";
+    $("out").textContent = "";
+    try {
+      const t = performance.now();
+      const { text, seconds } = await asr.transcribe(audio, { onText: s => $("out").textContent = s });
+      $("out").textContent = text || "No speech found.";
+      $("status").textContent = `${seconds.toFixed(1)} s of audio done in ${((performance.now() - t) / 1000).toFixed(1)} s`;
+    } catch (e) { $("status").textContent = "Problem: " + e.message; }
+    $("file").disabled = $("mic").disabled = false;
+  }
+
+  try {
+    asr = await createTranscriber();
+    $("file").disabled = $("mic").disabled = false;
+    $("status").textContent = "Ready. Pick a file or press Record.";
+  } catch (e) { $("status").textContent = "Problem: " + e.message; }
+
+  $("file").onchange = e => e.target.files[0] && run(e.target.files[0]);
+  $("mic").onclick = async () => {
+    if (recorder?.state === "recording") return recorder.stop();
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true }), parts = [];
+      recorder = new MediaRecorder(stream);
+      recorder.ondataavailable = e => parts.push(e.data);
+      recorder.onstop = () => { stream.getTracks().forEach(t => t.stop()); $("mic").textContent = "Record"; run(new Blob(parts)); };
+      recorder.start(); $("mic").textContent = "Stop";
+    } catch (e) { $("status").textContent = "The microphone is not available: " + e.message; }
+  };
+</script>
